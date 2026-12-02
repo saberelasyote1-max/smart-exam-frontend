@@ -1,112 +1,229 @@
 import { useState } from 'react';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import Navbar from './components/Navbar';
+import ProtectedRoute from './components/ProtectedRoute';
+import Login from './pages/auth/Login';
+import Register from './pages/auth/Register';
+import DepartmentsPage from './pages/academic/DepartmentsPage';
+import SubjectsPage from './pages/academic/SubjectsPage';
+import QuestionBank from './pages/questions/QuestionBank';
+import AiQuizGenerator from './pages/questions/AiQuizGenerator';
 import TakeExam from './pages/exam/TakeExam';
 import MyResults from './pages/results/MyResults';
 import AdminResults from './pages/results/AdminResults';
 
-export default function App() {
-  const [activeTab, setActiveTab] = useState('exam');
-  const [subjectId, setSubjectId] = useState(1);
-  const [tokenInput, setTokenInput] = useState(() => localStorage.getItem('token') || '');
+function Workspace() {
+  const { user, token } = useAuth();
+  const isAuthenticated = Boolean(token || localStorage.getItem('token'));
+  const isAdmin = user?.role === 'admin';
 
-  const saveToken = () => {
-    const clean = tokenInput.trim();
-    if (clean) {
-      localStorage.setItem('token', clean);
-    } else {
-      localStorage.removeItem('token');
-    }
-    window.location.reload();
-  };
+  const [authView, setAuthView] = useState('login'); // 'login' | 'register'
+  const [activeTab, setActiveTab] = useState('subjects');
+  const [selectedSubjectId, setSelectedSubjectId] = useState(1);
 
-  return (
-    <div style={{ minHeight: '100vh', backgroundColor: '#f8fafc' }}>
-      <div
-        style={{
-          backgroundColor: '#ffffff',
-          borderBottom: '1px solid #e2e8f0',
-          padding: '12px 20px',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-        }}
-      >
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+  if (!isAuthenticated) {
+    return authView === 'login' ? (
+      <div>
+        <Login />
+        <div style={{ textAlign: 'center', marginTop: '-24px', paddingBottom: '28px' }}>
           <button
             type="button"
-            className="btn-primary"
+            onClick={() => setAuthView('register')}
             style={{
-              backgroundColor: activeTab === 'exam' ? 'var(--primary)' : '#eff6ff',
-              color: activeTab === 'exam' ? '#ffffff' : 'var(--primary)',
+              background: 'none',
+              border: 'none',
+              color: 'var(--primary)',
+              fontWeight: 600,
+              cursor: 'pointer',
+              fontSize: '14px',
             }}
-            onClick={() => setActiveTab('exam')}
           >
-            محرك الامتحان (TakeExam)
-          </button>
-
-          <button
-            type="button"
-            className="btn-primary"
-            style={{
-              backgroundColor: activeTab === 'my-results' ? 'var(--primary)' : '#eff6ff',
-              color: activeTab === 'my-results' ? '#ffffff' : 'var(--primary)',
-            }}
-            onClick={() => setActiveTab('my-results')}
-          >
-            نتائجي (MyResults)
-          </button>
-
-          <button
-            type="button"
-            className="btn-primary"
-            style={{
-              backgroundColor: activeTab === 'admin-results' ? 'var(--primary)' : '#eff6ff',
-              color: activeTab === 'admin-results' ? '#ffffff' : 'var(--primary)',
-            }}
-            onClick={() => setActiveTab('admin-results')}
-          >
-            نتائج الطلاب + Reset (AdminResults)
-          </button>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          {activeTab === 'exam' && (
-            <>
-              <label style={{ fontSize: 13, fontWeight: 600 }}>Subject ID:</label>
-              <input
-                type="number"
-                min="1"
-                value={subjectId}
-                onChange={(e) => setSubjectId(Number(e.target.value) || 1)}
-                className="input-field"
-                style={{ width: 75, padding: '6px 10px' }}
-              />
-            </>
-          )}
-
-          <input
-            type="text"
-            placeholder="الصق التوكن هنا..."
-            value={tokenInput}
-            onChange={(e) => setTokenInput(e.target.value)}
-            className="input-field"
-            style={{ width: 190, padding: '6px 10px' }}
-          />
-          <button
-            type="button"
-            className="btn-primary"
-            style={{ padding: '7px 12px', fontSize: 13 }}
-            onClick={saveToken}
-          >
-            حفظ التوكن
+            ليس لديك حساب؟ إنشاء حساب جديد
           </button>
         </div>
       </div>
+    ) : (
+      <Register onSwitchToLogin={() => setAuthView('login')} />
+    );
+  }
 
-      {activeTab === 'exam' && <TakeExam subjectId={subjectId} />}
-      {activeTab === 'my-results' && <MyResults />}
-      {activeTab === 'admin-results' && <AdminResults />}
+  const handleStartExamFromSubject = (subjectId) => {
+    setSelectedSubjectId(Number(subjectId) || 1);
+    setActiveTab('take-exam');
+  };
+
+  return (
+    <div style={{ minHeight: '100vh', backgroundColor: 'var(--bg-page)' }}>
+      <Navbar />
+
+      {/* شريط تنقل الشاشات الموحدة */}
+      <div
+        style={{
+          backgroundColor: '#ffffff',
+          borderBottom: '1px solid var(--border-color)',
+          padding: '10px 24px',
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: 8,
+        }}
+      >
+        <button
+          type="button"
+          className="btn-primary"
+          style={{
+            backgroundColor: activeTab === 'subjects' ? 'var(--primary)' : '#eff6ff',
+            color: activeTab === 'subjects' ? '#ffffff' : 'var(--primary)',
+            padding: '7px 14px',
+            fontSize: 13,
+          }}
+          onClick={() => setActiveTab('subjects')}
+        >
+          المواد الدراسية
+        </button>
+
+        {isAdmin && (
+          <>
+            <button
+              type="button"
+              className="btn-primary"
+              style={{
+                backgroundColor: activeTab === 'departments' ? 'var(--primary)' : '#eff6ff',
+                color: activeTab === 'departments' ? '#ffffff' : 'var(--primary)',
+                padding: '7px 14px',
+                fontSize: 13,
+              }}
+              onClick={() => setActiveTab('departments')}
+            >
+              الأقسام
+            </button>
+
+            <button
+              type="button"
+              className="btn-primary"
+              style={{
+                backgroundColor: activeTab === 'questions' ? 'var(--primary)' : '#eff6ff',
+                color: activeTab === 'questions' ? '#ffffff' : 'var(--primary)',
+                padding: '7px 14px',
+                fontSize: 13,
+              }}
+              onClick={() => setActiveTab('questions')}
+            >
+              بنك الأسئلة
+            </button>
+
+            <button
+              type="button"
+              className="btn-primary"
+              style={{
+                backgroundColor: activeTab === 'ai-quiz' ? 'var(--primary)' : '#eff6ff',
+                color: activeTab === 'ai-quiz' ? '#ffffff' : 'var(--primary)',
+                padding: '7px 14px',
+                fontSize: 13,
+              }}
+              onClick={() => setActiveTab('ai-quiz')}
+            >
+              توليد بالـ AI
+            </button>
+
+            <button
+              type="button"
+              className="btn-primary"
+              style={{
+                backgroundColor: activeTab === 'admin-results' ? 'var(--primary)' : '#eff6ff',
+                color: activeTab === 'admin-results' ? '#ffffff' : 'var(--primary)',
+                padding: '7px 14px',
+                fontSize: 13,
+              }}
+              onClick={() => setActiveTab('admin-results')}
+            >
+              نتائج الطلاب
+            </button>
+          </>
+        )}
+
+        {!isAdmin && (
+          <>
+            <button
+              type="button"
+              className="btn-primary"
+              style={{
+                backgroundColor: activeTab === 'take-exam' ? 'var(--primary)' : '#eff6ff',
+                color: activeTab === 'take-exam' ? '#ffffff' : 'var(--primary)',
+                padding: '7px 14px',
+                fontSize: 13,
+              }}
+              onClick={() => setActiveTab('take-exam')}
+            >
+              أداء امتحان
+            </button>
+
+            <button
+              type="button"
+              className="btn-primary"
+              style={{
+                backgroundColor: activeTab === 'my-results' ? 'var(--primary)' : '#eff6ff',
+                color: activeTab === 'my-results' ? '#ffffff' : 'var(--primary)',
+                padding: '7px 14px',
+                fontSize: 13,
+              }}
+              onClick={() => setActiveTab('my-results')}
+            >
+              نتائجي
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* عرض الشاشة حسب الدور والاختيار */}
+      {activeTab === 'subjects' && (
+        <ProtectedRoute>
+          <SubjectsPage onStartExam={handleStartExamFromSubject} />
+        </ProtectedRoute>
+      )}
+
+      {activeTab === 'departments' && (
+        <ProtectedRoute allowedRoles={['admin']}>
+          <DepartmentsPage />
+        </ProtectedRoute>
+      )}
+
+      {activeTab === 'questions' && (
+        <ProtectedRoute allowedRoles={['admin']}>
+          <QuestionBank initialSubjectId={selectedSubjectId} />
+        </ProtectedRoute>
+      )}
+
+      {activeTab === 'ai-quiz' && (
+        <ProtectedRoute allowedRoles={['admin']}>
+          <AiQuizGenerator initialSubjectId={selectedSubjectId} />
+        </ProtectedRoute>
+      )}
+
+      {activeTab === 'admin-results' && (
+        <ProtectedRoute allowedRoles={['admin']}>
+          <AdminResults />
+        </ProtectedRoute>
+      )}
+
+      {activeTab === 'take-exam' && (
+        <ProtectedRoute>
+          <TakeExam subjectId={selectedSubjectId} />
+        </ProtectedRoute>
+      )}
+
+      {activeTab === 'my-results' && (
+        <ProtectedRoute>
+          <MyResults />
+        </ProtectedRoute>
+      )}
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <Workspace />
+    </AuthProvider>
   );
 }
