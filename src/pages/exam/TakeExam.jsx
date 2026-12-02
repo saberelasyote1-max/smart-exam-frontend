@@ -17,14 +17,27 @@ export default function TakeExam({ subjectId = 1 }) {
       setSubmitting(true);
       setError('');
 
+      const formattedAnswers = Object.entries(answers).map(([qId, optionId]) => ({
+        question_id: Number(qId),
+        selected_option_id: optionId !== undefined && optionId !== null ? Number(optionId) : null,
+      }));
+
       try {
         const res = await axiosInstance.post(`/exam/submit/${subjectId}`, {
-          answers,
+          answers: formattedAnswers,
           auto_submitted: isAuto,
         });
-        setResult(res.data);
+        setResult(res.data?.data || res.data);
       } catch (err) {
-        setError(err.response?.data?.message || 'حدث خطأ أثناء تسليم الامتحان');
+        const validationErrors = err.response?.data?.errors;
+        const firstValidationMsg = validationErrors
+          ? Object.values(validationErrors).flat()[0]
+          : null;
+        setError(
+          firstValidationMsg ||
+            err.response?.data?.message ||
+            'حدث خطأ أثناء تسليم الامتحان'
+        );
       } finally {
         setSubmitting(false);
       }
@@ -44,7 +57,11 @@ export default function TakeExam({ subjectId = 1 }) {
 
         const examData = res.data?.data || res.data;
         const fetchedQuestions = examData?.questions || [];
-        const durationMinutes = examData?.duration_minutes ?? examData?.duration ?? 15;
+        const durationMinutes =
+          examData?.duration_minutes ??
+          examData?.subject?.duration_minutes ??
+          examData?.duration ??
+          15;
 
         setQuestions(fetchedQuestions);
         setTimeLeft(durationMinutes * 60);
@@ -76,11 +93,11 @@ export default function TakeExam({ subjectId = 1 }) {
     return () => clearInterval(timer);
   }, [loading, result, timeLeft, handleSubmit]);
 
-  const selectOption = (questionId, optionValue) => {
+  const selectOption = (questionId, optionId) => {
     if (result) return;
     setAnswers((prev) => ({
       ...prev,
-      [questionId]: optionValue,
+      [questionId]: optionId,
     }));
   };
 
@@ -122,18 +139,24 @@ export default function TakeExam({ subjectId = 1 }) {
   }
 
   if (result) {
-    const score = result.score ?? result.data?.score ?? '-';
-    const total = result.total ?? result.data?.total ?? questions.length;
+    const score = result.score ?? '-';
+    const total = result.total_questions ?? result.total ?? questions.length;
+    const percentage = result.percentage;
 
     return (
       <div style={{ maxWidth: 700, margin: '40px auto', padding: 20 }}>
         <div className="card" style={{ textAlign: 'center' }}>
           <CheckCircle2 size={44} color="#059669" style={{ marginBottom: 12 }} />
           <h2 style={{ fontSize: 22, marginBottom: 8 }}>تم تسليم الامتحان بنجاح</h2>
-          <p style={{ color: 'var(--text-secondary)', marginBottom: 16 }}>
+          <p style={{ color: 'var(--text-secondary)', marginBottom: 8 }}>
             درجتك النهائية: <strong style={{ color: 'var(--text-primary)' }}>{score}</strong> من{' '}
             <strong style={{ color: 'var(--text-primary)' }}>{total}</strong>
           </p>
+          {percentage && (
+            <p style={{ color: '#059669', fontWeight: 700, fontSize: 15 }}>
+              النسبة المئوية: {percentage}
+            </p>
+          )}
         </div>
       </div>
     );
@@ -189,13 +212,16 @@ export default function TakeExam({ subjectId = 1 }) {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {options.map((opt, optIdx) => {
-                const optionValue = typeof opt === 'string' ? opt : opt.value ?? opt.text ?? opt.id;
-                const optionLabel = typeof opt === 'string' ? opt : opt.text ?? opt.label ?? opt.value;
-                const isSelected = answers[qId] === optionValue;
+                const optionId = typeof opt === 'object' && opt !== null ? (opt.id ?? optIdx) : optIdx;
+                const optionLabel =
+                  typeof opt === 'string'
+                    ? opt
+                    : opt.option_text || opt.text || opt.label || opt.value || '';
+                const isSelected = answers[qId] === optionId;
 
                 return (
                   <label
-                    key={optIdx}
+                    key={optionId}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -211,7 +237,7 @@ export default function TakeExam({ subjectId = 1 }) {
                       type="radio"
                       name={`question-${qId}`}
                       checked={isSelected}
-                      onChange={() => selectOption(qId, optionValue)}
+                      onChange={() => selectOption(qId, optionId)}
                     />
                     <span>{optionLabel}</span>
                   </label>
