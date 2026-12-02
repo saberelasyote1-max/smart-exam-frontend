@@ -14,8 +14,13 @@ export default function AdminResults() {
     setError('');
     try {
       const res = await axiosInstance.get('/results/all');
-      const list = res.data?.data || res.data?.results || res.data || [];
-      setResults(Array.isArray(list) ? list : []);
+      const rawData = res.data?.data ?? res.data?.results ?? res.data ?? [];
+      const list = Array.isArray(rawData)
+        ? rawData
+        : Array.isArray(rawData?.data)
+        ? rawData.data
+        : [];
+      setResults(list);
     } catch (err) {
       setError(err.response?.data?.message || 'تعذر تحميل نتائج الطلاب');
     } finally {
@@ -28,30 +33,33 @@ export default function AdminResults() {
   }, []);
 
   const handleResetAttempt = async (item) => {
-    const attemptKey = item.id ?? `${item.user_id}-${item.subject_id}`;
-    setResettingId(attemptKey);
-    setError('');
-    setFeedback('');
+  const attemptKey = item.id ?? `${item.student_id ?? item.user_id}-${item.subject_id}`;
+  const studentId = item.student_id ?? item.user_id ?? item.student?.id ?? item.user?.id;
+  const subjectId = item.subject_id ?? item.subject?.id;
 
-    try {
-      await axiosInstance.delete('/results/reset', {
-        data: {
-          result_id: item.id,
-          user_id: item.user_id ?? item.student_id,
-          subject_id: item.subject_id,
-        },
-      });
+  setResettingId(attemptKey);
+  setError('');
+  setFeedback('');
 
-      setFeedback('تم إعادة تعيين المحاولة بنجاح، ويمكن للطالب أداء الامتحان مرة أخرى.');
-      setResults((prev) =>
-        prev.filter((row) => (row.id ?? `${row.user_id}-${row.subject_id}`) !== attemptKey)
-      );
-    } catch (err) {
-      setError(err.response?.data?.message || 'تعذر إعادة تعيين المحاولة');
-    } finally {
-      setResettingId(null);
-    }
-  };
+  try {
+    await axiosInstance.delete('/results/reset', {
+      data: {
+        student_id: studentId ? Number(studentId) : null,
+        subject_id: subjectId ? Number(subjectId) : null,
+        result_id: item.id,
+      },
+    });
+
+    setFeedback('تم إعادة تعيين المحاولة بنجاح، ويمكن للطالب أداء الامتحان مرة أخرى.');
+    setResults((prev) =>
+      prev.filter((row) => (row.id ?? `${row.student_id ?? row.user_id}-${row.subject_id}`) !== attemptKey)
+    );
+  } catch (err) {
+    setError(err.response?.data?.message || 'تعذر إعادة تعيين المحاولة');
+  } finally {
+    setResettingId(null);
+  }
+};
 
   if (loading) {
     return (
@@ -148,11 +156,23 @@ export default function AdminResults() {
               {results.map((item, idx) => {
                 const attemptKey = item.id ?? `${item.user_id}-${item.subject_id}`;
                 const studentName =
-                  item.user?.name || item.student?.name || item.student_name || `طالب #${item.user_id || idx + 1}`;
+                  item.user?.name ||
+                  item.student?.name ||
+                  item.student_name ||
+                  `طالب #${item.user_id || idx + 1}`;
                 const subjectName =
-                  item.subject?.name || item.subject_name || `مادة #${item.subject_id || idx + 1}`;
-                const score = item.score ?? '-';
-                const total = item.total ?? item.total_marks ?? item.max_score ?? '-';
+                  item.subject?.name ||
+                  item.subject_name ||
+                  `مادة #${item.subject_id || idx + 1}`;
+                const score = item.score ?? item.obtained_score ?? '-';
+                const total =
+                  item.total_questions ??
+                  item.total_score ??
+                  item.total ??
+                  item.total_marks ??
+                  item.max_score ??
+                  item.subject?.questions_count ??
+                  '-';
                 const isBusy = resettingId === attemptKey;
 
                 return (

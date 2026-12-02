@@ -57,22 +57,52 @@ export default function AiQuizGenerator({ initialSubjectId = 1 }) {
     return rawList.map((item, idx) => {
       const rawOptions = Array.isArray(item.options) ? item.options : [];
       const opts = rawOptions.map((opt) =>
-        typeof opt === 'string' ? opt : opt?.text ?? opt?.label ?? opt?.value ?? ''
+        typeof opt === 'string'
+          ? opt
+          : opt?.option_text ?? opt?.text ?? opt?.label ?? opt?.value ?? ''
       );
 
-      const answerCandidate =
-        item.correct_answer ?? item.answer ?? item.correct_option ?? opts[0] ?? '';
+      let foundCorrectIdx = rawOptions.findIndex(
+        (opt) => opt && typeof opt === 'object' && Boolean(opt.is_correct)
+      );
+
+      if (foundCorrectIdx < 0) {
+        const answerCandidate = item.correct_answer ?? item.answer ?? item.correct_option ?? '';
+        const answerStr =
+          typeof answerCandidate === 'string'
+            ? answerCandidate.trim().toLowerCase()
+            : String(answerCandidate?.text ?? answerCandidate?.option_text ?? '')
+                .trim()
+                .toLowerCase();
+
+        if (answerStr) {
+          foundCorrectIdx = opts.findIndex((o) => o.trim().toLowerCase() === answerStr);
+        }
+      }
+
+      const normalizedOpts = opts.length > 0 ? opts : ['', '', '', ''];
 
       return {
         tempId: `${Date.now()}-${idx}`,
         question_text: item.question_text || item.question || item.title || '',
-        options: opts.length > 0 ? opts : ['', '', '', ''],
-        correct_answer:
-          typeof answerCandidate === 'string'
-            ? answerCandidate
-            : answerCandidate?.text ?? '',
+        options: normalizedOpts,
+        correctIndex: foundCorrectIdx >= 0 ? foundCorrectIdx : 0,
       };
     });
+  };
+
+  const formatApiError = (err, fallback) => {
+    const data = err?.response?.data;
+    if (!data) return err?.message || fallback;
+
+    const baseMsg = data.message || fallback;
+    if (data.details) {
+      return `${baseMsg} — ${JSON.stringify(data.details)}`;
+    }
+    if (data.error) {
+      return `${baseMsg} — ${typeof data.error === 'string' ? data.error : JSON.stringify(data.error)}`;
+    }
+    return baseMsg;
   };
 
   const handleGenerateFromImage = async (e) => {
@@ -111,7 +141,7 @@ export default function AiQuizGenerator({ initialSubjectId = 1 }) {
         setSuccess(`تم استخراج ${parsed.length} سؤال وحلهم بنجاح، راجعهم قبل الحفظ.`);
       }
     } catch (err) {
-      setError(err.response?.data?.message || 'تعذر معالجة الصورة بالذكاء الاصطناعي');
+      setError(formatApiError(err, 'تعذر معالجة الصورة بالذكاء الاصطناعي'));
     } finally {
       setGenerating(false);
     }
@@ -133,9 +163,9 @@ export default function AiQuizGenerator({ initialSubjectId = 1 }) {
     );
   };
 
-  const updateCorrectAnswer = (tempId, value) => {
+  const updateCorrectIndex = (tempId, idx) => {
     setGeneratedQuestions((prev) =>
-      prev.map((q) => (q.tempId === tempId ? { ...q, correct_answer: value } : q))
+      prev.map((q) => (q.tempId === tempId ? { ...q, correctIndex: idx } : q))
     );
   };
 
@@ -153,14 +183,35 @@ export default function AiQuizGenerator({ initialSubjectId = 1 }) {
     const payloadQuestions = generatedQuestions
       .filter((q) => q.question_text.trim())
       .map((q) => {
-        const cleanOptions = q.options.map((o) => o.trim()).filter(Boolean);
+        const nonEmptyEntries = q.options
+          .map((text, idx) => ({
+            text: text.trim(),
+            wasCorrect: idx === q.correctIndex,
+          }))
+          .filter((entry) => entry.text.length > 0);
+
+        let chosenCorrectIdx = nonEmptyEntries.findIndex((entry) => entry.wasCorrect);
+        if (chosenCorrectIdx < 0 && nonEmptyEntries.length > 0) {
+          chosenCorrectIdx = 0;
+        }
+
+        const formattedOptions = nonEmptyEntries.map((entry, idx) => ({
+          text: entry.text,
+          is_correct: idx === chosenCorrectIdx,
+        }));
+
         return {
-          subject_id: Number(subjectId),
           question_text: q.question_text.trim(),
-          options: cleanOptions,
-          correct_answer: q.correct_answer.trim() || cleanOptions[0] || '',
+          options: formattedOptions,
         };
-      });
+      })
+      .filter((q) => q.options.length >= 2);
+
+    if (payloadQuestions.length === 0) {
+      setError('تأكد من وجود نص سؤال واختيارين على الأقل لكل سؤال قبل الحفظ');
+      setSavingBulk(false);
+      return;
+    }
 
     try {
       await axiosInstance.post('/questions/bulk', {
@@ -171,7 +222,7 @@ export default function AiQuizGenerator({ initialSubjectId = 1 }) {
       setGeneratedQuestions([]);
       setSuccess('تم اعتماد وحفظ جميع الأسئلة المراجعة في بنك الأسئلة بنجاح!');
     } catch (err) {
-      setError(err.response?.data?.message || 'تعذر حفظ الأسئلة المراجعة في قاعدة البيانات');
+      setError(formatApiError(err, 'تعذر حفظ الأسئلة المراجعة في قاعدة البيانات'));
     } finally {
       setSavingBulk(false);
     }
@@ -333,9 +384,10 @@ export default function AiQuizGenerator({ initialSubjectId = 1 }) {
             display: 'flex',
             alignItems: 'center',
             gap: 8,
+            wordBreak: 'break-word',
           }}
         >
-          <AlertCircle size={18} />
+          <AlertCircle size={18} style={{ flexShrink: 0 }} />
           <span>{error}</span>
         </div>
       )}
@@ -358,7 +410,7 @@ export default function AiQuizGenerator({ initialSubjectId = 1 }) {
                 مراجعة الأسئلة المستخرجة ({generatedQuestions.length})
               </h2>
               <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-                عدّل أي نص أو إجابة صحيحة ثم اضغط حفظ الكل لإضافتها إلى بنك الأسئلة
+                عدّل أي نص أو حدد الإجابة الصحيحة ثم اضغط حفظ الكل لإضافتها إلى بنك الأسئلة
               </p>
             </div>
 
@@ -422,34 +474,55 @@ export default function AiQuizGenerator({ initialSubjectId = 1 }) {
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                    gap: 8,
-                    marginBottom: 10,
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                    gap: 10,
                   }}
                 >
-                  {q.options.map((opt, oIdx) => (
-                    <input
-                      key={oIdx}
-                      type="text"
-                      className="input-field"
-                      placeholder={`اختيار ${oIdx + 1}`}
-                      value={opt}
-                      onChange={(e) => updateOptionText(q.tempId, oIdx, e.target.value)}
-                    />
-                  ))}
-                </div>
+                  {q.options.map((opt, oIdx) => {
+                    const isSelected = q.correctIndex === oIdx;
+                    return (
+                      <div
+                        key={oIdx}
+                        style={{
+                          border: `1px solid ${isSelected ? 'var(--success)' : 'var(--border-color)'}`,
+                          backgroundColor: isSelected ? '#ecfdf5' : '#ffffff',
+                          borderRadius: 8,
+                          padding: 10,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                          <span style={{ fontSize: 12, fontWeight: 600 }}>اختيار {oIdx + 1}</span>
+                          <label
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              fontSize: 12,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <input
+                              type="radio"
+                              name={`ai-correct-${q.tempId}`}
+                              checked={isSelected}
+                              onChange={() => updateCorrectIndex(q.tempId, oIdx)}
+                            />
+                            <span style={{ color: 'var(--success)', fontWeight: 600 }}>
+                              الإجابة الصحيحة
+                            </span>
+                          </label>
+                        </div>
 
-                <div>
-                  <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: 'var(--success)', marginBottom: 4 }}>
-                    الإجابة الصحيحة المعتمدة
-                  </label>
-                  <input
-                    type="text"
-                    className="input-field"
-                    value={q.correct_answer}
-                    onChange={(e) => updateCorrectAnswer(q.tempId, e.target.value)}
-                    style={{ borderColor: '#a7f3d0', backgroundColor: '#ffffff' }}
-                  />
+                        <input
+                          type="text"
+                          className="input-field"
+                          placeholder={`اختيار ${oIdx + 1}`}
+                          value={opt}
+                          onChange={(e) => updateOptionText(q.tempId, oIdx, e.target.value)}
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             ))}

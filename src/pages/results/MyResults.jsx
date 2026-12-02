@@ -17,8 +17,13 @@ export default function MyResults() {
         const res = await axiosInstance.get('/results/my-results');
         if (!active) return;
 
-        const list = res.data?.data || res.data?.results || res.data || [];
-        setResults(Array.isArray(list) ? list : []);
+        const rawData = res.data?.data ?? res.data?.results ?? res.data ?? [];
+        const list = Array.isArray(rawData)
+          ? rawData
+          : Array.isArray(rawData?.data)
+          ? rawData.data
+          : [];
+        setResults(list);
       } catch (err) {
         if (!active) return;
         setError(err.response?.data?.message || 'تعذر تحميل سجل الدرجات');
@@ -110,10 +115,22 @@ export default function MyResults() {
             <tbody>
               {results.map((item, idx) => {
                 const subjectName =
-                  item.subject?.name || item.subject_name || item.subject?.title || `مادة #${item.subject_id || idx + 1}`;
-                const score = item.score ?? '-';
-                const total = item.total ?? item.total_marks ?? item.max_score ?? '-';
-                const dateText = item.created_at ? new Date(item.created_at).toLocaleDateString('ar-EG') : '-';
+                  item.subject?.name ||
+                  item.subject_name ||
+                  item.subject?.title ||
+                  `مادة #${item.subject_id || idx + 1}`;
+                const score = item.score ?? item.obtained_score ?? '-';
+                const total =
+                  item.total_questions ??
+                  item.total_score ??
+                  item.total ??
+                  item.total_marks ??
+                  item.max_score ??
+                  item.subject?.questions_count ??
+                  '-';
+                const dateText = item.created_at
+                  ? new Date(item.created_at).toLocaleDateString('ar-EG')
+                  : '-';
 
                 return (
                   <tr key={item.id ?? idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
@@ -123,7 +140,9 @@ export default function MyResults() {
                       {score}
                     </td>
                     <td style={{ padding: '12px 16px', fontSize: 14 }}>{total}</td>
-                    <td style={{ padding: '12px 16px', fontSize: 13, color: 'var(--text-secondary)' }}>{dateText}</td>
+                    <td style={{ padding: '12px 16px', fontSize: 13, color: 'var(--text-secondary)' }}>
+                      {dateText}
+                    </td>
                   </tr>
                 );
               })}

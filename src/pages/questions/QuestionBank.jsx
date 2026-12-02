@@ -39,14 +39,19 @@ export default function QuestionBank({ initialSubjectId = 1 }) {
     setLoading(true);
     setError('');
     try {
-      let res;
-      try {
-        res = await axiosInstance.get(`/questions/subject/${targetSubjectId}`);
-      } catch {
-        res = await axiosInstance.get('/questions', { params: { subject_id: targetSubjectId } });
-      }
-      const list = res.data?.data || res.data?.questions || res.data || [];
-      setQuestions(Array.isArray(list) ? list : []);
+      const res = await axiosInstance.get(`/subjects/${targetSubjectId}/questions`);
+      const rawData =
+        res.data?.questions ??
+        res.data?.data?.questions ??
+        res.data?.data ??
+        res.data ??
+        [];
+      const list = Array.isArray(rawData)
+        ? rawData
+        : Array.isArray(rawData?.data)
+        ? rawData.data
+        : [];
+      setQuestions(list);
     } catch (err) {
       setError(err.response?.data?.message || 'تعذر تحميل أسئلة المادة');
       setQuestions([]);
@@ -75,12 +80,20 @@ export default function QuestionBank({ initialSubjectId = 1 }) {
   };
 
   const buildQuestionPayload = () => {
-    const cleanOptions = options.map((o) => o.trim()).filter(Boolean);
-    const correctAnswerText = options[correctIndex]?.trim() || cleanOptions[0] || '';
+    const formattedOptions = options
+      .map((o, idx) => ({
+        text: o.trim(),
+        is_correct: idx === correctIndex,
+      }))
+      .filter((opt) => opt.text.length > 0);
+
+    const correctAnswerText =
+      options[correctIndex]?.trim() || formattedOptions[0]?.text || '';
+
     return {
       subject_id: Number(subjectId),
       question_text: questionText.trim(),
-      options: cleanOptions,
+      options: formattedOptions,
       correct_answer: correctAnswerText,
       correct_option_index: correctIndex,
     };
@@ -161,15 +174,24 @@ export default function QuestionBank({ initialSubjectId = 1 }) {
       return typeof item === 'string' ? item : item.text ?? item.label ?? item.value ?? '';
     });
 
+    const correctOptIdx = rawOpts.findIndex(
+      (opt) => opt && typeof opt === 'object' && (opt.is_correct || opt.isCorrect)
+    );
     const correctText = q.correct_answer ?? q.answer ?? '';
-    const foundIdx = normalizedOpts.findIndex(
+    const foundByTextIdx = normalizedOpts.findIndex(
       (opt) => opt && correctText && opt.toLowerCase() === String(correctText).toLowerCase()
     );
 
     setEditingId(qId);
     setQuestionText(q.question_text || q.question || q.title || '');
     setOptions(normalizedOpts);
-    setCorrectIndex(foundIdx >= 0 ? foundIdx : Number(q.correct_option_index ?? 0) || 0);
+    setCorrectIndex(
+      correctOptIdx >= 0
+        ? correctOptIdx
+        : foundByTextIdx >= 0
+        ? foundByTextIdx
+        : Number(q.correct_option_index ?? 0) || 0
+    );
   };
 
   const handleDeleteQuestion = async (qId) => {
@@ -516,10 +538,41 @@ export default function QuestionBank({ initialSubjectId = 1 }) {
                   </div>
 
                   {qOpts.length > 0 && (
-                    <ul style={{ marginTop: 8, paddingRight: 18, fontSize: 13, color: 'var(--text-secondary)' }}>
+                    <ul
+                      style={{
+                        marginTop: 8,
+                        paddingRight: 18,
+                        fontSize: 13,
+                        color: 'var(--text-secondary)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 4,
+                      }}
+                    >
                       {qOpts.map((opt, oIdx) => {
-                        const label = typeof opt === 'string' ? opt : opt.text ?? opt.label ?? opt.value;
-                        return <li key={oIdx}>{label}</li>;
+                        const label =
+                          typeof opt === 'string' ? opt : opt.text ?? opt.label ?? opt.value;
+                        const correctText = q.correct_answer ?? q.answer ?? '';
+                        const isCorrect =
+                          Boolean(opt?.is_correct) ||
+                          Boolean(opt?.isCorrect) ||
+                          (correctText &&
+                            label &&
+                            String(label).trim().toLowerCase() ===
+                              String(correctText).trim().toLowerCase());
+
+                        return (
+                          <li
+                            key={oIdx}
+                            style={{
+                              color: isCorrect ? 'var(--success)' : 'var(--text-secondary)',
+                              fontWeight: isCorrect ? 700 : 400,
+                            }}
+                          >
+                            <span>{label}</span>
+                            {isCorrect && <span style={{ marginRight: 6 }}>✓ (الإجابة الصحيحة)</span>}
+                          </li>
+                        );
                       })}
                     </ul>
                   )}
