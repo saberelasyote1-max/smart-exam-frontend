@@ -10,6 +10,7 @@ export default function Register({ onSwitchToLogin }) {
     name: '',
     email: '',
     password: '',
+    password_confirmation: '',
     department_id: '',
     level: '1',
   });
@@ -47,6 +48,12 @@ export default function Register({ onSwitchToLogin }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+
+    if (formData.password !== formData.password_confirmation) {
+      setError('كلمة المرور وتأكيد كلمة المرور غير متطابقين');
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -57,7 +64,15 @@ export default function Register({ onSwitchToLogin }) {
       });
       alert('تم إنشاء الحساب بنجاح!');
     } catch (err) {
-      setError(err.response?.data?.message || 'تعذر إنشاء الحساب، تأكد من البيانات المدخلة');
+      const validationErrors = err.response?.data?.errors;
+      const firstValidationMsg = validationErrors
+        ? Object.values(validationErrors).flat()[0]
+        : null;
+      setError(
+        firstValidationMsg ||
+          err.response?.data?.message ||
+          'تعذر إنشاء الحساب، تأكد من البيانات المدخلة'
+      );
     } finally {
       setLoading(false);
     }
@@ -143,19 +158,36 @@ export default function Register({ onSwitchToLogin }) {
             />
           </div>
 
-          <div style={{ marginBottom: '12px' }}>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '5px' }}>
-              كلمة المرور
-            </label>
-            <input
-              type="password"
-              name="password"
-              className="input-field"
-              placeholder="••••••••"
-              value={formData.password}
-              onChange={handleChange}
-              required
-            />
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '5px' }}>
+                كلمة المرور
+              </label>
+              <input
+                type="password"
+                name="password"
+                className="input-field"
+                placeholder="••••••••"
+                value={formData.password}
+                onChange={handleChange}
+                required
+              />
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '5px' }}>
+                تأكيد كلمة المرور
+              </label>
+              <input
+                type="password"
+                name="password_confirmation"
+                className="input-field"
+                placeholder="••••••••"
+                value={formData.password_confirmation}
+                onChange={handleChange}
+                required
+              />
+            </div>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '18px' }}>
