@@ -11,9 +11,33 @@ export default function TakeExam({ subjectId = 1 }) {
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
 
+  // حساب عدد الأسئلة التي تم اختيار إجابة لها فعلياً
+  const answeredCount = Object.values(answers).filter(
+    (optionId) => optionId !== undefined && optionId !== null && optionId !== ''
+  ).length;
+  const unansweredCount = Math.max(questions.length - answeredCount, 0);
+  const allAnswered = questions.length > 0 && unansweredCount === 0;
+
   const handleSubmit = useCallback(
     async (isAuto = false) => {
       if (submitting || result) return;
+
+      // منع التسليم اليدوي إذا كان هناك أسئلة لم تُحل
+      const currentAnswered = Object.values(answers).filter(
+        (optionId) => optionId !== undefined && optionId !== null && optionId !== ''
+      ).length;
+      const remaining = Math.max(questions.length - currentAnswered, 0);
+
+      if (!isAuto && remaining > 0) {
+        setError(
+          `لا يمكنك تسليم الامتحان قبل الإجابة على جميع الأسئلة. متبقي ${remaining} ${
+            remaining === 1 ? 'سؤال' : 'أسئلة'
+          }.`
+        );
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
       setSubmitting(true);
       setError('');
 
@@ -42,7 +66,7 @@ export default function TakeExam({ subjectId = 1 }) {
         setSubmitting(false);
       }
     },
-    [answers, result, subjectId, submitting]
+    [answers, questions.length, result, subjectId, submitting]
   );
 
   useEffect(() => {
@@ -95,6 +119,7 @@ export default function TakeExam({ subjectId = 1 }) {
 
   const selectOption = (questionId, optionId) => {
     if (result) return;
+    setError('');
     setAnswers((prev) => ({
       ...prev,
       [questionId]: optionId,
@@ -117,7 +142,7 @@ export default function TakeExam({ subjectId = 1 }) {
     );
   }
 
-  if (error) {
+  if (error && questions.length === 0) {
     return (
       <div style={{ maxWidth: 800, margin: '40px auto', padding: 20 }}>
         <div
@@ -179,7 +204,8 @@ export default function TakeExam({ subjectId = 1 }) {
         <div>
           <h1 style={{ fontSize: 20, fontWeight: 700 }}>الامتحان</h1>
           <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-            تمت الإجابة على {Object.keys(answers).length} من {questions.length} سؤال
+            تمت الإجابة على {answeredCount} من {questions.length} سؤال
+            {unansweredCount > 0 ? ` (متبقي ${unansweredCount})` : ' (مكتمل)'}
           </p>
         </div>
 
@@ -199,6 +225,24 @@ export default function TakeExam({ subjectId = 1 }) {
           <span>{timeLeft !== null ? formatTime(timeLeft) : '--:--'}</span>
         </div>
       </div>
+
+      {error && (
+        <div
+          className="card"
+          style={{
+            marginBottom: 16,
+            borderColor: '#fecaca',
+            backgroundColor: '#fef2f2',
+            color: 'var(--danger)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+          }}
+        >
+          <AlertCircle size={20} />
+          <span>{error}</span>
+        </div>
+      )}
 
       {questions.map((q, index) => {
         const qId = q.id ?? q._id ?? index;
@@ -248,12 +292,31 @@ export default function TakeExam({ subjectId = 1 }) {
         );
       })}
 
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 20 }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 12,
+          marginTop: 20,
+          flexWrap: 'wrap',
+        }}
+      >
+        <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+          {allAnswered
+            ? 'جميع الأسئلة محلولة، يمكنك التسليم الآن.'
+            : `يجب حل جميع الأسئلة قبل التسليم (${answeredCount}/${questions.length}).`}
+        </span>
+
         <button
           type="button"
           className="btn-primary"
-          disabled={submitting}
+          disabled={submitting || !allAnswered}
           onClick={() => handleSubmit(false)}
+          style={{
+            opacity: submitting || !allAnswered ? 0.6 : 1,
+            cursor: submitting || !allAnswered ? 'not-allowed' : 'pointer',
+          }}
         >
           {submitting ? 'جاري التسليم...' : 'تسليم الامتحان'}
         </button>
